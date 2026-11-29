@@ -2,6 +2,7 @@ import webpush from "web-push";
 import { getPushConfig, secretMatches } from "@/lib/push";
 import { makeT, type Locale } from "@/lib/i18n/translate";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isMutedNow } from "@/lib/mute";
 
 const URGENT = new Set(["bonus", "rate", "reminder", "lead", "assignment"]);
 
@@ -23,8 +24,10 @@ export async function POST(request: Request) {
   const { data: n } = await db.from("notifications").select("id, user_id, type, title, body, link").eq("id", id).maybeSingle();
   if (!n) return Response.json({ sent: 0 });
   // Never push to a deactivated account.
-  const { data: owner } = await db.from("profiles").select("is_active").eq("id", n.user_id).maybeSingle();
+  const { data: owner } = await db.from("profiles").select("*").eq("id", n.user_id).maybeSingle();
   if (!owner?.is_active) return Response.json({ sent: 0 });
+  // The user muted notifications (0070); the database already skips them, this covers a push already on its way.
+  if (isMutedNow(owner.notifications_muted_until)) return Response.json({ sent: 0, muted: true });
   const { data: subs } = await db.from("push_subscriptions").select("id, endpoint, p256dh, auth, locale").eq("user_id", n.user_id);
 
   // VAPID "subject" must be an https: URL; local runs are plain http.
