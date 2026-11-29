@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, CheckCircle2, Clock, Loader2, PartyPopper, PhoneOff, ThumbsDown } from "lucide-react";
-import { recordCall, type CallOutcome } from "@/app/actions/leads";
+import { interviewPrereqs, recordCall, type CallOutcome, type InterviewPrereqs } from "@/app/actions/leads";
+import { InterviewFields, type InterviewQualify } from "@/components/interview-fields";
 import { celebrate, playSound, vibrate } from "@/lib/fx";
 import { useT } from "@/lib/i18n/client";
 import { toCairoLocal } from "@/lib/time";
@@ -34,6 +35,14 @@ export function CallPanel({ leadId, onDone, shortcuts, skipHref }: { leadId: str
   const [place, setPlace] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Area and vehicle, asked with the interview when the lead doesn't have them yet (the «interview» status rule needs them).
+  const [prereqs, setPrereqs] = useState<InterviewPrereqs | null>(null);
+  const [qualify, setQualify] = useState<InterviewQualify | null>(null);
+  const [loadingPrereqs, setLoadingPrereqs] = useState(false);
+  const askQualify = Boolean(prereqs && (!prereqs.governorateId || !prereqs.vehicle || (prereqs.required.includes("region_id") && !prereqs.regionId)));
+  const qualifyMissing = askQualify && prereqs
+    ? prereqs.required.some((f) => !(f === "governorate_id" ? qualify?.governorateId : f === "region_id" ? qualify?.regionId : qualify?.vehicle))
+    : false;
 
   const submit = (outcome: CallOutcome) => {
     if ((outcome === "callback" || outcome === "interview" || outcome === "rejected") && picking !== outcome) {
@@ -41,6 +50,15 @@ export function CallPanel({ leadId, onDone, shortcuts, skipHref }: { leadId: str
       if (outcome !== "rejected") setAt(outcome === "callback" ? preset("1h") : preset("tomorrow"));
       setReason("");
       setError(null);
+      if (outcome === "interview") {
+        setPrereqs(null);
+        setQualify(null);
+        setLoadingPrereqs(true);
+        interviewPrereqs(leadId).then((p) => {
+          setPrereqs(p);
+          if (p) setQualify({ governorateId: p.governorateId ? String(p.governorateId) : "", regionId: p.regionId ? String(p.regionId) : "", vehicle: p.vehicle ?? "" });
+        }).catch(() => setPrereqs(null)).finally(() => setLoadingPrereqs(false));
+      }
       return;
     }
     const form = new FormData();
@@ -50,6 +68,11 @@ export function CallPanel({ leadId, onDone, shortcuts, skipHref }: { leadId: str
     form.set("place", place);
     form.set("note", note);
     form.set("reason", reason);
+    if (outcome === "interview" && askQualify && qualify) {
+      form.set("governorate_id", qualify.governorateId);
+      form.set("region_id", qualify.regionId);
+      form.set("vehicle", qualify.vehicle);
+    }
     setError(null);
     start(async () => {
       const res = await recordCall(form);
@@ -163,8 +186,20 @@ export function CallPanel({ leadId, onDone, shortcuts, skipHref }: { leadId: str
               </label>
             )}
           </div>
+          {picking === "interview" && askQualify && prereqs && (
+            <div className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+              <p className="text-xs font-semibold text-violet-800">{t("قبل المقابلة: حدد المحافظة والمنطقة والمركبة")}</p>
+              <InterviewFields
+                governorates={prereqs.governorates}
+                regions={prereqs.regions}
+                initial={{ governorateId: prereqs.governorateId, regionId: prereqs.regionId, vehicle: prereqs.vehicle }}
+                required={prereqs.required}
+                onChange={setQualify}
+              />
+            </div>
+          )}
           <div className="flex gap-2">
-            <button type="button" disabled={pending || !at} onClick={() => submit(picking!)} className="btn-primary">
+            <button type="button" disabled={pending || !at || (picking === "interview" && (qualifyMissing || loadingPrereqs))} onClick={() => submit(picking!)} className="btn-primary">
               {pending && <Loader2 size={16} className="animate-spin" />} {t("تأكيد")}
             </button>
             <button type="button" onClick={() => setPicking(null)} className="btn-ghost">{t("إلغاء")}</button>

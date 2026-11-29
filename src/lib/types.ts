@@ -24,6 +24,8 @@ export interface Profile {
   is_active: boolean;
   location_id: string | null;
   allow_anywhere: boolean;
+  /** Mute push/sound/pop-ups until this time (ISO, or "infinity"); null = not muted. Migration 0070. */
+  notifications_muted_until?: string | null;
 }
 
 export interface Company {

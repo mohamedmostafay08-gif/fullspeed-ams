@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/app-shell";
 import { PasskeyRegisterButton } from "@/components/passkeys";
 import { PrefsControls } from "@/components/prefs";
 import { PushSettings } from "@/components/pwa";
+import { MuteNotifications } from "@/components/mute-notifications";
+import { isMutedNow } from "@/lib/mute";
 import { StateForm } from "@/components/state-form";
 import { formatDate } from "@/components/ui";
 import { getT, getTheme } from "@/lib/i18n/server";
@@ -70,6 +72,7 @@ export async function AccountPage({ profile }: { profile: Profile }) {
 
         <div className="lg:col-span-2">
           <PushSettings publicKey={publicKey} />
+          <MuteNotifications until={profile.notifications_muted_until ?? null} muted={isMutedNow(profile.notifications_muted_until)} />
         </div>
 
         <section className="card lg:col-span-2">
