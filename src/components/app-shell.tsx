@@ -102,7 +102,7 @@ export async function AppShell({
             <div className="hidden md:block">
               <PrefsControls theme={theme} sound />
             </div>
-            <NotificationBell userId={profile.id} initial={unread} href={notificationsHref} />
+            <NotificationBell userId={profile.id} initial={unread} href={notificationsHref} mutedUntil={profile.notifications_muted_until ?? null} />
           </div>
         </header>
         <main className="w-full px-4 py-5 md:px-8 md:py-8 2xl:px-10">{children}</main>

@@ -4,27 +4,38 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Gift, Sparkles, X } from "lucide-react";
+import { Bell, BellOff, Gift, Sparkles, X } from "lucide-react";
 import { subscribeAsUser } from "@/lib/supabase/client";
 import { useT } from "@/lib/i18n/client";
 import { celebrate, playSound, vibrate, type Sound } from "@/lib/fx";
 import type { NotificationType } from "@/lib/types";
+import { isMutedNow } from "@/lib/mute";
 
 type Incoming = { type: NotificationType; title: string; body: string | null; link: string | null };
 
 const SOUND: Partial<Record<NotificationType, Sound>> = { lead: "lead", assignment: "lead", bonus: "bonus", rate: "bonus", reminder: "lead" };
 
 // The unread count comes from the server; realtime events add the effects and trigger a refresh.
-export function NotificationBell({ userId, initial: count, href }: { userId: string; initial: number; href: string }) {
+export function NotificationBell({ userId, initial: count, href, mutedUntil = null }: { userId: string; initial: number; href: string; mutedUntil?: string | null }) {
   const t = useT();
   const [toast, setToast] = useState<Incoming | null>(null);
   const [takeover, setTakeover] = useState<Incoming | null>(null);
   const [ring, setRing] = useState(0);
   const router = useRouter();
   const routerRef = useRef(router);
+  // Read at event time: a mute can end while the page stays open.
+  const mutedRef = useRef(mutedUntil);
   useEffect(() => {
     routerRef.current = router;
-  }, [router]);
+    mutedRef.current = mutedUntil;
+  }, [router, mutedUntil]);
+  const [mutedShown, setMutedShown] = useState(false);
+  useEffect(() => {
+    const check = () => setMutedShown(isMutedNow(mutedUntil));
+    check();
+    const id = setInterval(check, 60_000);
+    return () => clearInterval(id);
+  }, [mutedUntil]);
 
   useEffect(
     () =>
@@ -34,6 +45,8 @@ export function NotificationBell({ userId, initial: count, href }: { userId: str
           { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` },
           (payload) => {
             const n = payload.new as Incoming;
+            // Muted (0070): keep the count fresh, but no sound, vibration or pop-up.
+            if (isMutedNow(mutedRef.current)) return routerRef.current.refresh();
             const big = n.type === "bonus" || n.type === "rate";
             playSound(SOUND[n.type] ?? "notify");
             vibrate(big ? [220, 90, 220, 90, 400] : n.type === "lead" || n.type === "reminder" ? [120, 60, 120, 60, 120] : 90);
@@ -64,8 +77,8 @@ export function NotificationBell({ userId, initial: count, href }: { userId: str
 
   return (
     <>
-      <Link href={href} className="relative rounded-full p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-ink" aria-label={t("الإشعارات")}>
-        <Bell key={ring} size={20} className={ring ? "animate-wiggle" : undefined} />
+      <Link href={href} className="relative rounded-full p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-ink" aria-label={mutedShown ? t("الإشعارات مكتومة") : t("الإشعارات")} title={mutedShown ? t("الإشعارات مكتومة") : undefined}>
+        {mutedShown ? <BellOff size={20} /> : <Bell key={ring} size={20} className={ring ? "animate-wiggle" : undefined} />}
         {count > 0 && (
           <span
             key={`c${count}`}
