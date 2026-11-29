@@ -1,5 +1,16 @@
 // English for every Arabic UI string (keys are the Arabic source text). Generated, then hand-maintained.
 export const EN: Record<string, string> = {
+  // Waiting WhatsApp leads: full data + chat
+  "البيانات كاملة والمحادثة ({0} رسالة)": "Full data and chat ({0} messages)",
+  "اقفل التفاصيل": "Hide details",
+  "الشركة اللي مقدم عليها": "Company they applied to",
+  "من اسم الحملة/الإعلان: {0}": "From the campaign/ad name: {0}",
+  "اسم الحملة مش بيطابق شركة واحدة — اقرا المحادثة": "The campaign name doesn't match one company — read the chat",
+  "LineCRM مبعتش اسم حملة أو إعلان — الشركة بتبان من المحادثة": "LineCRM sent no campaign or ad name — the chat shows the company",
+  "قدّم قبل كده على {0}": "Applied before to {0}",
+  "صاحبه في LineCRM": "Owner in LineCRM",
+  "محادثة الواتساب": "WhatsApp chat",
+  "مفيش رسايل متسجلة للرقم ده": "No messages saved for this number",
   // Lead cards on «التوزيع»: full data, area/vehicle dropdowns, manual hand-out
   "مفيش مناطق متسجلة": "No areas on file",
   "احفظ المكان والمركبة": "Save area and vehicle",

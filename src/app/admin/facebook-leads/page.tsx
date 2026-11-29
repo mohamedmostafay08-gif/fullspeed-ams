@@ -8,6 +8,7 @@ import { requireRole } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { createClient } from "@/lib/supabase/server";
 import { ActionForm } from "@/components/action-form";
+import Link from "next/link";
 
 type Field = { name?: string; values?: string[] };
 type Payload = { field_data?: Field[]; campaign_name?: string; ad_name?: string } | null;
@@ -34,7 +35,11 @@ function readLead(p: Payload) {
   return { name: name || [first, last].filter(Boolean).join(" "), phone, answers };
 }
 
-type LineLead = { id?: string; name?: string; phone?: string; source?: string; ad_name?: string; campaign_name?: string; owner_name?: string; notes?: string };
+type LineLead = { id?: string; name?: string; phone?: string; source?: string; channel?: string; ad_name?: string; campaign_name?: string; owner_name?: string; owner_email?: string; notes?: string; first_message?: string; matched_from?: string; [k: string]: unknown };
+type WaMsg = { phone: string; direction: string; kind: string; body: string | null; created_at: string };
+type PastLead = { id: string; phone: string; status: string; created_at: string; companies: { name: string } | null };
+// Shown in their own spot (or admin-only), so the «all data» list skips them.
+const SHOWN = new Set(["name", "phone", "owner_name", "owner_email", "notes", "first_message"]);
 type Company = { id: string; name: string; slug: string | null; keywords: string[] };
 
 /** The company whose name, code or keyword appears in the campaign or ad name, if exactly one does (same rule as company_guess in the database). */
@@ -77,6 +82,18 @@ export default async function FacebookLeadsPage() {
     const d = e.details as { data?: LineLead } | LineLead | null;
     return { id: e.id, created_at: e.created_at, lead: ((d && "data" in d ? d.data : d) ?? {}) as LineLead };
   });
+  // The WhatsApp chat and any earlier application by the same number: that's where the company they want shows up.
+  const phones = [...new Set(lineLeads.map((l) => l.lead.phone).filter((p): p is string => Boolean(p)))];
+  const [waRes, pastRes] = phones.length
+    ? await Promise.all([
+        db.from("wa_messages").select("phone, direction, kind, body, created_at").in("phone", phones).order("created_at").limit(3000),
+        db.from("leads").select("id, phone, status, created_at, companies(name)").in("phone", phones).order("created_at", { ascending: false }).limit(1000),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const chats = new Map<string, WaMsg[]>();
+  for (const m of (waRes.data ?? []) as WaMsg[]) chats.set(m.phone, [...(chats.get(m.phone) ?? []), m]);
+  const past = new Map<string, PastLead[]>();
+  for (const l of (pastRes.data ?? []) as unknown as PastLead[]) past.set(l.phone, [...(past.get(l.phone) ?? []), l]);
   // One group per campaign, biggest first, so a whole campaign can go to one company at once.
   const groups = [...lineLeads.reduce((m, l) => {
     const key = l.lead.campaign_name || l.lead.ad_name || "";
@@ -158,7 +175,7 @@ export default async function FacebookLeadsPage() {
                     </div>
                     <div className="min-w-0 flex-1 basis-56 text-xs text-zinc-500">
                       <p className="truncate">{[lead.ad_name, me.role === "admin" ? lead.owner_name : undefined].filter(Boolean).join(" · ") || "—"}</p>
-                      {lead.notes && <p className="truncate text-zinc-700" title={lead.notes}>{lead.notes.replace(/^whatsapp:\s*/, "")}</p>}
+                      {(lead.notes || lead.first_message) && <p className="truncate text-zinc-700" title={lead.notes || lead.first_message}>{(lead.notes || lead.first_message || "").replace(/^whatsapp:\s*/, "")}</p>}
                     </div>
                     <span className="num text-xs text-zinc-400">{formatDate(created_at)}</span>
                     <div className="flex items-center gap-2">
@@ -171,6 +188,14 @@ export default async function FacebookLeadsPage() {
                         <button className="btn-ghost btn-sm text-zinc-500" aria-label={t("تجاهل")} title={t("تجاهل")}><X size={14} /></button>
                       </ActionForm>
                     </div>
+                    <LineDetails
+                      t={t}
+                      lead={lead}
+                      admin={me.role === "admin"}
+                      chat={lead.phone ? chats.get(lead.phone) ?? [] : []}
+                      past={lead.phone ? past.get(lead.phone) ?? [] : []}
+                      guess={companyName.get(guessCompany(companies, `${lead.campaign_name ?? ""} ${lead.ad_name ?? ""}`)) ?? null}
+                    />
                   </li>
                 ))}
               </ul>
@@ -230,5 +255,78 @@ export default async function FacebookLeadsPage() {
         </section>
       )}
     </>
+  );
+}
+
+/** Under each WhatsApp lead: every field LineCRM sent, the company hints, and the chat so far. */
+function LineDetails({ t, lead, admin, chat, past, guess }: { t: Awaited<ReturnType<typeof getT>>; lead: LineLead; admin: boolean; chat: WaMsg[]; past: PastLead[]; guess: string | null }) {
+  const fields = Object.entries(lead).filter(([k, v]) => !SHOWN.has(k) && v !== null && v !== undefined && v !== "" && typeof v !== "object");
+  return (
+    <details className="group w-full basis-full">
+      <summary className="cursor-pointer list-none text-xs font-semibold text-brand-700 hover:underline">
+        <span className="group-open:hidden">👁 {t("البيانات كاملة والمحادثة ({0} رسالة)", chat.length)}</span>
+        <span className="hidden group-open:inline">{t("اقفل التفاصيل")}</span>
+      </summary>
+      <div className="mt-3 grid gap-4 rounded-xl bg-zinc-50 p-3 text-sm lg:grid-cols-2">
+        <div className="space-y-3">
+          <div>
+            <p className="mb-1 text-xs font-semibold text-zinc-500">🏢 {t("الشركة اللي مقدم عليها")}</p>
+            {guess ? (
+              <p className="font-semibold text-emerald-700">{t("من اسم الحملة/الإعلان: {0}", guess)}</p>
+            ) : (
+              <p className="text-amber-700">{lead.campaign_name || lead.ad_name ? t("اسم الحملة مش بيطابق شركة واحدة — اقرا المحادثة") : t("LineCRM مبعتش اسم حملة أو إعلان — الشركة بتبان من المحادثة")}</p>
+            )}
+            {past.length > 0 && (
+              <ul className="mt-1 space-y-0.5 text-xs">
+                {past.map((l) => (
+                  <li key={l.id}>
+                    {t("قدّم قبل كده على {0}", l.companies?.name ?? "—")} · {formatDate(l.created_at)} ·{" "}
+                    <Link href={`/admin/leads/${l.id}`} className="font-semibold text-brand-700 hover:underline">{t("افتح الليد")}</Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+            <Info label={t("الاسم")}>{lead.name || "—"}</Info>
+            <Info label={t("الرقم")}><span dir="ltr" className="num">{lead.phone || "—"}</span></Info>
+            {lead.campaign_name && <Info label={t("الحملة")}>{lead.campaign_name}</Info>}
+            {lead.ad_name && <Info label={t("الإعلان")}>{lead.ad_name}</Info>}
+            {fields.filter(([k]) => k !== "campaign_name" && k !== "ad_name").map(([k, v]) => <Info key={k} label={k}>{String(v)}</Info>)}
+            {admin && (lead.owner_name || lead.owner_email) && <Info label={`🔒 ${t("صاحبه في LineCRM")}`}>{lead.owner_name || lead.owner_email}</Info>}
+          </dl>
+          {(lead.first_message || lead.notes) && (
+            <div>
+              <p className="mb-1 text-xs font-semibold text-zinc-500">{t("أول رسالة")}</p>
+              <p className="whitespace-pre-wrap">{(lead.first_message || lead.notes || "").replace(/^whatsapp:\s*/, "")}</p>
+            </div>
+          )}
+        </div>
+        <div>
+          <p className="mb-1 text-xs font-semibold text-zinc-500">💬 {t("محادثة الواتساب")}</p>
+          {chat.length === 0 ? (
+            <p className="text-xs text-zinc-500">{t("مفيش رسايل متسجلة للرقم ده")}</p>
+          ) : (
+            <ul className="max-h-72 space-y-1.5 overflow-y-auto">
+              {chat.map((m, i) => (
+                <li key={i} className={`max-w-[85%] rounded-2xl px-3 py-1.5 ${m.direction === "in" ? "me-auto bg-white ring-1 ring-zinc-200" : "ms-auto bg-emerald-50 text-emerald-900"}`}>
+                  <p className="whitespace-pre-wrap break-words">{m.body || (m.kind !== "text" ? `📎 ${m.kind}` : "—")}</p>
+                  <p className="num text-[10px] text-zinc-400">{formatDate(m.created_at)}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </details>
+  );
+}
+
+function Info({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-zinc-500">{label}</dt>
+      <dd className="break-words">{children}</dd>
+    </div>
   );
 }
