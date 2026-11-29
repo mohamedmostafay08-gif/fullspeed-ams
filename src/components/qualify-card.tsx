@@ -60,15 +60,11 @@ export function QualifyCard(p: Props) {
             </select>
           </div>
           <div className="sm:col-span-2">
-            <span className="label">{t("المركبة")}</span>
-            <div className="flex flex-wrap gap-1.5">
-              {VEHICLES.map((v) => (
-                <label key={v} className="chip cursor-pointer has-checked:border-(--fg) has-checked:bg-(--fg) has-checked:text-(--surface)">
-                  <input type="radio" name="vehicle" value={v} defaultChecked={p.vehicle === v} className="sr-only" />
-                  {t(v)}
-                </label>
-              ))}
-            </div>
+            <label className="label" htmlFor="q_vehicle">{t("المركبة")}</label>
+            <select id="q_vehicle" name="vehicle" className="input" defaultValue={p.vehicle ?? ""}>
+              <option value="">—</option>
+              {VEHICLES.map((v) => <option key={v} value={v}>{t(v)}</option>)}
+            </select>
           </div>
           <div>
             <span className="label">{t("رخصة سارية؟")}</span>

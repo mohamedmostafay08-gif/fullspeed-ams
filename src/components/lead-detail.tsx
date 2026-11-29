@@ -14,6 +14,7 @@ import { CompanyLogo, StatusBadge, formatDate } from "@/components/ui";
 import { WaChat } from "@/components/wa-chat";
 import { InterviewResult } from "@/components/interview-result";
 import { QualifyCard } from "@/components/qualify-card";
+import { InterviewFields } from "@/components/interview-fields";
 import { getGeo } from "@/lib/data";
 import Link from "next/link";
 import { getProfile } from "@/lib/auth";
@@ -45,7 +46,7 @@ export async function LeadDetail({ id, staff }: { id: string; staff: boolean }) 
   const extraKeys = Object.keys(formData).filter((k) => !schemaKeys.has(k) && (!k.startsWith("_") || me.role === "admin"));
   const closed = lead.status === "hired" || lead.status === "rejected";
 
-  const [{ data: activity }, agentsRes, { data: banned }, tplRes, waRes, docsRes, extraRes, fitRes, geo] = await Promise.all([
+  const [{ data: activity }, agentsRes, { data: banned }, tplRes, waRes, docsRes, extraRes, fitRes, geo, ruleRes] = await Promise.all([
     supabase
       .from("lead_activities")
       .select("id, from_status, to_status, note, created_at, actor:profiles(full_name)")
@@ -62,9 +63,14 @@ export async function LeadDetail({ id, staff }: { id: string; staff: boolean }) 
     supabase.from("leads").select("governorate_id, region_id, has_license, age, interview_result, no_show_count").eq("id", id).maybeSingle(),
     closed ? Promise.resolve({ data: null, error: null }) : supabase.rpc("lead_fit", { p_lead: id }),
     closed ? Promise.resolve(null) : getGeo(),
+    supabase.from("lead_status_rules").select("required").eq("status", "interview").maybeSingle(),
   ]);
   const extra = extraRes.error ? null : (extraRes.data as { governorate_id: number | null; region_id: number | null; has_license: boolean | null; age: number | null; interview_result: InterviewResultKey | null; no_show_count: number } | null);
   const fit = fitRes.error ? null : ((fitRes.data ?? []) as LeadFit[]);
+  // The «interview» status rule may need the area and vehicle: ask for them in the booking form when the lead lacks them.
+  const interviewRequired = ((ruleRes.data?.required ?? []) as string[]).filter((f) => ["governorate_id", "region_id", "vehicle"].includes(f));
+  const leadVehicle = typeof formData.vehicle === "string" && formData.vehicle ? formData.vehicle : null;
+  const askQualify = Boolean(extra && geo && (!extra.governorate_id || !leadVehicle || (interviewRequired.includes("region_id") && !extra.region_id)));
   const interviewPast = Boolean(lead.interview_at && new Date(lead.interview_at) <= new Date());
   const agents = ((agentsRes.data ?? []) as unknown as { profiles: { id: string; full_name: string; is_active: boolean } | null }[])
     .map((r) => r.profiles)
@@ -258,6 +264,17 @@ export async function LeadDetail({ id, staff }: { id: string; staff: boolean }) 
                 <input type="hidden" name="kind" value="interview" />
                 <input type="datetime-local" name="at" required defaultValue={lead.interview_at ? toCairoLocal(lead.interview_at) : ""} className="input" aria-label={t("معاد المقابلة")} />
                 <input name="place" defaultValue={lead.interview_place ?? ""} placeholder={t("مكان المقابلة")} className="input" maxLength={200} />
+                {askQualify && geo && extra && (
+                  <div className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+                    <p className="text-xs font-semibold text-violet-800">{t("قبل المقابلة: حدد المحافظة والمنطقة والمركبة")}</p>
+                    <InterviewFields
+                      governorates={geo.governorates}
+                      regions={geo.regions}
+                      initial={{ governorateId: extra.governorate_id, regionId: extra.region_id, vehicle: leadVehicle }}
+                      required={interviewRequired}
+                    />
+                  </div>
+                )}
               </StateForm>
             )}
           </div>
