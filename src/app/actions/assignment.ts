@@ -5,6 +5,7 @@ import type { ActionState } from "@/app/admin/actions";
 import { MANAGERS, STAFF, requireRole } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { createClient } from "@/lib/supabase/server";
+import { bulkAssignLeads } from "@/app/actions/leads";
 import { RULE_FIELDS } from "@/lib/status-rules";
 import { LEAD_STATUS_LABELS } from "@/lib/types";
 
@@ -111,4 +112,11 @@ export async function rebalanceCompanyLeads(_prev: ActionState, form: FormData):
   revalidatePath("/admin", "layout");
   const n = Number(data ?? 0);
   return n > 0 ? { ok: t("اتنقل {0} ليد ✓ — اللي فوق الحد الأقصى للأجنتس رجع «مش متوزعة».", n) } : { ok: t("التوزيع متساوي أصلاً — مفيش حاجة اتنقلت") };
+}
+
+/** «وزّعه مانوال» on one lead card of «التوزيع»: the same single update as the bulk move, then refreshes the page. */
+export async function assignLeadManually(prev: { error?: string; ok?: string } | undefined, form: FormData): Promise<{ error?: string; ok?: string }> {
+  const res = await bulkAssignLeads(prev, form);
+  if (res.ok) revalidatePath("/admin/assign");
+  return res;
 }
