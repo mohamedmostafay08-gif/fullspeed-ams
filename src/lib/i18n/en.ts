@@ -1,6 +1,7 @@
 // English for every Arabic UI string (keys are the Arabic source text). Generated, then hand-maintained.
 export const EN: Record<string, string> = {
   // Qualification, company requests, interviews (0060–0062)
+  "قبل المقابلة: حدد المحافظة والمنطقة والمركبة": "Before the interview: pick the governorate, area and vehicle",
   "اختار المحافظة والمنطقة من القايمة": "Pick the governorate and area from the list",
   "السن لازم يكون بين 16 و70": "Age must be between 16 and 70",
   "اختار المركبة من القايمة": "Pick the vehicle from the list",

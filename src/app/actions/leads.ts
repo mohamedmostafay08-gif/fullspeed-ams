@@ -1,6 +1,8 @@
 "use server";
 
-import { REJECT_REASONS, type RejectReason } from "@/lib/types";
+import { REJECT_REASONS, VEHICLES, type Governorate, type Region, type RejectReason } from "@/lib/types";
+import { getGeo } from "@/lib/data";
+import type { T } from "@/lib/i18n/translate";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -117,6 +119,67 @@ function futureIso(local: string | null): string | null {
   return iso && new Date(iso).getTime() > Date.now() - 5 * 60_000 ? iso : null;
 }
 
+// ───────── Area and vehicle asked with the interview ─────────
+type Supa = Awaited<ReturnType<typeof createClient>>;
+
+/** What the booking form needs: the fields the «interview» status rule asks for, what the lead already has, and the lists. */
+export type InterviewPrereqs = {
+  required: string[];
+  governorateId: number | null;
+  regionId: number | null;
+  vehicle: string | null;
+  governorates: Governorate[];
+  regions: Region[];
+};
+
+export async function interviewPrereqs(leadId: string): Promise<InterviewPrereqs | null> {
+  const profile = await getProfile();
+  if (!profile) return null;
+  const supabase = await createClient();
+  const [{ data: lead }, { data: rule }, geo] = await Promise.all([
+    supabase.from("leads").select("governorate_id, region_id, form_data").eq("id", leadId).maybeSingle(),
+    supabase.from("lead_status_rules").select("required").eq("status", "interview").maybeSingle(),
+    getGeo(),
+  ]);
+  if (!lead) return null;
+  const vehicle = (lead.form_data as Record<string, unknown> | null)?.vehicle;
+  return {
+    required: ((rule?.required ?? []) as string[]).filter((f) => ["governorate_id", "region_id", "vehicle"].includes(f)),
+    governorateId: lead.governorate_id,
+    regionId: lead.region_id,
+    vehicle: typeof vehicle === "string" && vehicle ? vehicle : null,
+    ...geo,
+  };
+}
+
+/**
+ * Reads governorate / area / vehicle sent with an interview booking and returns the columns to save
+ * in the same update as the interview, so the status rule sees them. Fields not sent are left as they are.
+ */
+async function qualifyPatch(supabase: Supa, id: string, form: FormData, t: T): Promise<{ patch: Record<string, unknown> } | { error: string }> {
+  const patch: Record<string, unknown> = {};
+  const has = (k: string) => form.has(k);
+  const val = (k: string) => String(form.get(k) ?? "").trim();
+  if (has("governorate_id")) {
+    const gov = val("governorate_id") ? Number(val("governorate_id")) : null;
+    const reg = gov && val("region_id") ? Number(val("region_id")) : null;
+    if ((gov !== null && !Number.isInteger(gov)) || (reg !== null && !Number.isInteger(reg))) return { error: t("اختار المحافظة والمنطقة من القايمة") };
+    if (reg !== null) {
+      const { data: ok } = await supabase.from("regions").select("id").eq("id", reg).eq("governorate_id", gov!).maybeSingle();
+      if (!ok) return { error: t("المنطقة دي مش في المحافظة اللي اخترتها") };
+    }
+    patch.governorate_id = gov;
+    patch.region_id = reg;
+  }
+  if (has("vehicle") && val("vehicle")) {
+    const vehicle = val("vehicle");
+    if (!(VEHICLES as readonly string[]).includes(vehicle)) return { error: t("اختار المركبة من القايمة") };
+    const { data: cur } = await supabase.from("leads").select("form_data").eq("id", id).maybeSingle();
+    patch.form_data = { ...((cur?.form_data as Record<string, unknown> | null) ?? {}), vehicle };
+  }
+  return { patch };
+}
+
 /** One call attempt: bumps attempts, moves the status and (re)schedules. */
 export async function recordCall(form: FormData): Promise<CallResult> {
   const t = await getT();
@@ -143,6 +206,9 @@ export async function recordCall(form: FormData): Promise<CallResult> {
   if (outcome === "interview") {
     const at = futureIso(String(form.get("at") ?? ""));
     if (!at) return { error: t("اختار معاد صحيح في المستقبل") };
+    const q = await qualifyPatch(supabase, id, form, t);
+    if ("error" in q) return { error: q.error };
+    Object.assign(patch, q.patch);
     patch.status = "interview";
     patch.interview_at = at;
     patch.interview_place = String(form.get("place") ?? "").trim().slice(0, 200) || null;
@@ -192,6 +258,9 @@ export async function scheduleLead(_prev: { error?: string; ok?: string } | unde
     } else {
       const { data: current } = await supabase.from("leads").select("status").eq("id", id).maybeSingle();
       if (current?.status === "hired" || current?.status === "rejected") return { error: t("الليد ده مقفول — مفيش مقابلات جديدة.") };
+      const q = await qualifyPatch(supabase, id, form, t);
+      if ("error" in q) return { error: q.error };
+      Object.assign(patch, q.patch);
       patch.interview_at = at;
       patch.interview_place = String(form.get("place") ?? "").trim().slice(0, 200) || null;
       patch.status = "interview";
