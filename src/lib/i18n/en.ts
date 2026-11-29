@@ -1,5 +1,26 @@
 // English for every Arabic UI string (keys are the Arabic source text). Generated, then hand-maintained.
 export const EN: Record<string, string> = {
+  // Lead cards on «التوزيع»: full data, area/vehicle dropdowns, manual hand-out
+  "مفيش مناطق متسجلة": "No areas on file",
+  "احفظ المكان والمركبة": "Save area and vehicle",
+  "وزّعه مانوال على": "Assign manually to",
+  "اختار الأجنت…": "Pick the agent…",
+  "شيله من الأجنت (مش متوزع)": "Take it off the agent (unassigned)",
+  "أجنتس الشركة": "Company agents",
+  "باقي الأجنتس": "Other agents",
+  "وزّع": "Assign",
+  "الليدز المستنية": "Waiting leads",
+  "كل الليدز المفتوحة": "All open leads",
+  "مستنية أجنت": "Waiting for an agent",
+  "بحث بالاسم أو الرقم": "Search by name or phone",
+  "اعرض": "Show",
+  "دوس على أي ليد تشوف بياناته كلها، تحدد المحافظة والمنطقة والمركبة، أو توزّعه مانوال على أجنت.": "Tap any lead to see all its data, set the governorate, area and vehicle, or assign it to an agent by hand.",
+  "مقدرتش أجيب الليدز: {0}": "Couldn't load the leads: {0}",
+  "🎉 مفيش ليدز مستنية بالفلتر ده": "🎉 No waiting leads for this filter",
+  "من غير محافظة": "No governorate",
+  "من غير مركبة": "No vehicle",
+  "افتح الليد": "Open lead",
+  "الكامبين": "Campaign",
   // Qualification, company requests, interviews (0060–0062)
   "اختار المحافظة والمنطقة من القايمة": "Pick the governorate and area from the list",
   "السن لازم يكون بين 16 و70": "Age must be between 16 and 70",

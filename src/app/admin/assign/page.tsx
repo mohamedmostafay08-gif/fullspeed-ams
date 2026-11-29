@@ -8,6 +8,7 @@ import { CompanyLogo, Empty } from "@/components/ui";
 import { MANAGERS, STAFF, requireRole } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
 import { createClient } from "@/lib/supabase/server";
+import { WaitingLeads } from "./waiting-leads";
 
 type Row = { company_id: string; company: string; logo_path: string | null; unassigned: number; agents: { id: string; name: string; receives: boolean }[] };
 
@@ -15,7 +16,8 @@ type Row = { company_id: string; company: string; logo_path: string | null; unas
  * «وزّع الليدز»: one card per company. Tick the agents who work on it, then hand its waiting leads to them in one click.
  * The same links feed the automatic distribution of every new lead.
  */
-export default async function AssignPage() {
+export default async function AssignPage({ searchParams }: PageProps<"/admin/assign">) {
+  const sp = await searchParams;
   const t = await getT();
   const me = await requireRole(...STAFF);
   const canDistribute = MANAGERS.includes(me.role);
@@ -135,6 +137,14 @@ export default async function AssignPage() {
           })}
         </div>
       )}
+
+      <WaitingLeads
+        sp={sp}
+        companies={rows.map((r) => ({ id: r.company_id, name: r.company }))}
+        agentsByCompany={new Map(rows.map((r) => [r.company_id, r.agents.map((a) => ({ id: a.id, name: a.name }))]))}
+        allAgents={all.map((a) => ({ id: a.id, name: a.full_name }))}
+        canAssign={me.role !== "performance"}
+      />
     </>
   );
 }
